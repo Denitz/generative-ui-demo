@@ -36,11 +36,11 @@ Stack: Laravel 13, Inertia v3, Vue 3, Tailwind CSS v4.
 
 ## Requirements
 
-- PHP 8.3+ with the `redis` extension (phpredis)
+- PHP 8.3+
 - Composer
 - Node.js 20+ and npm
-- Docker (for MySQL and Redis), or your own MySQL 8 and Redis servers
-- An [Anthropic](https://console.anthropic.com) or [OpenAI](https://platform.openai.com) API key
+- Docker (for MySQL), or your own MySQL 8 server
+- An [Anthropic](https://console.anthropic.com), [OpenAI](https://platform.openai.com) or [Z.ai](https://z.ai) API key
 - An IQ-Stream server for `/chat-background`: set `IQ_STREAM_URL`, `IQ_STREAM_APP_KEY` and `IQ_STREAM_APP_SECRET` in `.env` (and `IQ_STREAM_PUBLIC_URL` when browsers reach it at another address)
 
 ## Installation
@@ -49,7 +49,7 @@ Stack: Laravel 13, Inertia v3, Vue 3, Tailwind CSS v4.
 git clone <repository-url> app-demo
 cd app-demo
 
-# Start MySQL and Redis
+# Start MySQL
 docker compose up -d
 
 # Install dependencies, create .env, generate the app key, migrate and build assets
