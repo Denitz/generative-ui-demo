@@ -12,6 +12,7 @@ use NeuronAI\Exceptions\InputTranslationException;
 use NeuronAI\Providers\AIProviderInterface;
 use NeuronAI\Providers\Anthropic\Anthropic;
 use NeuronAI\Providers\OpenAI\OpenAI;
+use NeuronAI\Providers\ZAI\ZAI;
 use NeuronAI\Tools\FrontendTool;
 use NeuronAI\Tools\ToolInterface;
 use NeuronAI\Tools\Toolkits\MySQL\MySQLSchemaTool;
@@ -43,7 +44,11 @@ class BIAgent extends Agent
                 key: config('services.openai.key'),
                 model: config('services.openai.model'),
             ),
-            default => throw new InvalidArgumentException("Unsupported AI provider [{$provider}]. Use \"anthropic\" or \"openai\"."),
+            'zai' => new ZAI(
+                key: config('services.zai.key'),
+                model: config('services.zai.model'),
+            ),
+            default => throw new InvalidArgumentException("Unsupported AI provider [{$provider}]. Use \"anthropic\", \"openai\" or \"zai\"."),
         };
     }
 

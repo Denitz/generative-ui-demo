@@ -3,15 +3,16 @@
 namespace App\Jobs;
 
 use App\Neuron\BIAgent;
-use App\Neuron\RedisStream;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
+use IQStream\Exceptions\IQError;
+use IQStream\IQClient;
 use NeuronAI\Agent\Adapters\AGUIAdapter;
 use NeuronAI\Agent\Frontend\AGUIInputTranslator;
 use NeuronAI\Chat\Messages\UserMessage;
-use NeuronAI\Workflow\Streaming\Channel\RedisChannel;
+use NeuronAI\Workflow\Streaming\Channel\IQStreamChannel;
+use RuntimeException;
 use Throwable;
 
 class RunBIAgent implements ShouldQueue
@@ -23,6 +24,7 @@ class RunBIAgent implements ShouldQueue
     public int $timeout = 300;
 
     /**
+     * @param  string  $streamId  The IQ stream of the ticket the browser subscribes with: one per dispatch, since a stream carries a single segment
      * @param  list<array<string, mixed>>  $messages  The AG-UI messages currently displayed by the frontend
      * @param  array<string, mixed>  $state
      * @param  list<array<string, mixed>>  $resume  The approval decisions continuing a suspended run
@@ -32,6 +34,7 @@ class RunBIAgent implements ShouldQueue
     public function __construct(
         public string $threadId,
         public string $runId,
+        public string $streamId,
         public string $prompt,
         public array $messages = [],
         public array $state = [],
@@ -41,20 +44,17 @@ class RunBIAgent implements ShouldQueue
     ) {}
 
     /**
-     * Run the agent in the background, pushing its AG-UI events to Redis instead of an HTTP response.
+     * Run the agent in the background, publishing its AG-UI events to the IQ stream the browser reads.
      */
-    public function handle(): void
+    public function handle(IQClient $iq): void
     {
         Log::debug('AI Agent Running In a Background Job!');
 
-        $redis = RedisStream::connect();
-        $channel = RedisStream::channel($this->threadId, $this->runId);
-
-        // Redis Pub/Sub does not replay missed messages: the first publish waits for the HTTP request to listen.
+        // IQ keeps the frames of a running stream, so the browser may subscribe before or after the first publish.
         // The events are delivered to the channel while they are consumed: stream() is lazy, run() consumes eagerly.
         $agent = BIAgent::make(workflowId: $this->threadId)
-            ->setStreamAdapter(fn (): AGUIAdapter => new AGUIAdapter($this->threadId, $this->runId, $this->messages, $this->state))
-            ->setChannel(fn (): RedisChannel => new RedisChannel($redis, $channel, awaitListener: 10))
+            ->setStreamAdapter(fn (): AGUIAdapter => $this->adapter())
+            ->setChannel(fn (): IQStreamChannel => new IQStreamChannel($iq, $this->streamId))
             ->addFrontendTools((new AGUIInputTranslator)->tools(['tools' => $this->tools]));
 
         if ($this->continuation) {
@@ -75,14 +75,25 @@ class RunBIAgent implements ShouldQueue
      */
     public function failed(?Throwable $exception): void
     {
-        $redis = RedisStream::connect();
-        $channel = RedisStream::channel($this->threadId, $this->runId);
+        $channel = new IQStreamChannel(app(IQClient::class), $this->streamId);
+        $exception ??= new RuntimeException('The run failed.');
 
-        // The envelope RedisChannelReader expects. If the run had already published, the reader
-        // refuses this second segment and the controller answers with its own RUN_ERROR.
-        $streamId = (string) Str::uuid();
+        try {
+            foreach ($this->adapter()->error($exception) as $event) {
+                $channel->send($event);
+            }
 
-        $redis->publish($channel, json_encode(['streamId' => $streamId, 'sequence' => 0, 'type' => 'RUN_ERROR', 'data' => ['message' => 'The run failed.']], JSON_THROW_ON_ERROR));
-        $redis->publish($channel, json_encode(['streamId' => $streamId, 'sequence' => 1, 'type' => 'stream.failed', 'data' => []], JSON_THROW_ON_ERROR));
+            $channel->failed($exception, $this->threadId);
+        } catch (IQError $error) {
+            // A run that failed inside its segment already sent RUN_ERROR and closed the stream.
+            if ($error->errorCode !== 'stream_closed') {
+                report($error);
+            }
+        }
+    }
+
+    protected function adapter(): AGUIAdapter
+    {
+        return new AGUIAdapter($this->threadId, $this->runId, $this->messages, $this->state);
     }
 }

@@ -3,17 +3,22 @@ import { CopilotKitProvider, HttpAgent } from '@copilotkit/vue/v2';
 import type { Interrupt, Message } from '@copilotkit/vue/v2';
 import '@copilotkit/vue/styles.css';
 import AgentChatView from '@/components/chat/AgentChatView.vue';
+import { createIQStreamAgent } from '@/lib/iqStreamAgent';
 
 type Props = {
-    // The Laravel endpoint that streams the AG-UI events of the agent.
+    // The Laravel endpoint running the agent: it streams the AG-UI events itself, or answers with an IQ-Stream ticket.
     url: string;
+    // "http" reads the events from the endpoint's response, "iq-stream" from the IQ stream of its ticket.
+    transport?: 'http' | 'iq-stream';
     threadId: string;
     messages: Message[];
     // The approvals a suspended run was waiting for when the page was loaded.
     pendingApprovals: Interrupt[];
 };
 
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), {
+    transport: 'http',
+});
 
 function xsrfToken(): string {
     const cookie = document.cookie
@@ -23,14 +28,19 @@ function xsrfToken(): string {
     return cookie ? decodeURIComponent(cookie.split('=')[1]) : '';
 }
 
-// The chat talks straight to the Laravel controller that streams AG-UI events: no Copilot runtime in between.
-const agent = new HttpAgent({
+const config = {
     url: props.url,
     threadId: props.threadId,
     // The agent clones its messages with structuredClone(), which rejects Vue's reactive proxies.
     initialMessages: JSON.parse(JSON.stringify(props.messages)),
     headers: { 'X-XSRF-TOKEN': xsrfToken() },
-});
+};
+
+// The chat talks straight to the Laravel controller: no Copilot runtime in between.
+const agent =
+    props.transport === 'iq-stream'
+        ? createIQStreamAgent(config)
+        : new HttpAgent(config);
 
 // As after a live interrupt, the agent refuses a new message until the approvals are answered.
 agent.pendingInterrupts = JSON.parse(JSON.stringify(props.pendingApprovals));

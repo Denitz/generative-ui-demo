@@ -6,21 +6,17 @@ use App\Http\Requests\RunAgentRequest;
 use App\Jobs\RunBIAgent;
 use App\Models\ChatMessage;
 use App\Neuron\BIAgent;
-use App\Neuron\RedisStream;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
+use IQStream\IQClient;
 use NeuronAI\Agent\Adapters\AGUIAdapter;
 use NeuronAI\Chat\History\MessageStoreInterface;
 use NeuronAI\Exceptions\InputTranslationException;
-use NeuronAI\Workflow\Streaming\Channel\RedisChannelReader;
-use NeuronAI\Workflow\Streaming\ProtocolEvent;
-use NeuronAI\Workflow\Streaming\SSEEncoder;
 use NeuronAI\Workflow\WorkflowEngine;
-use Symfony\Component\HttpFoundation\StreamedResponse;
-use Throwable;
 
 class ChatBackgroundController extends Controller
 {
@@ -52,12 +48,11 @@ class ChatBackgroundController extends Controller
     }
 
     /**
-     * Queue the agent run, then relay to the browser the AG-UI events the worker publishes on Redis.
+     * Queue the agent run and answer with the IQ ticket the browser reads its AG-UI events with.
      */
-    public function stream(RunAgentRequest $request): StreamedResponse
+    public function stream(RunAgentRequest $request, IQClient $iq): JsonResponse
     {
         $threadId = $request->string('threadId')->toString();
-        $runId = $request->string('runId')->toString();
 
         // The frontend tools are validated here, so a malformed declaration is a plain HTTP error instead of a failed job.
         try {
@@ -66,48 +61,23 @@ class ChatBackgroundController extends Controller
             abort(400, $exception->getMessage());
         }
 
-        $job = new RunBIAgent(
+        // A new stream for every dispatch, a continuation included: a closed stream takes no other segment.
+        // The ticket is the browser's authorization to read that stream, and only this authorized request mints it.
+        $ticket = $iq->ticket();
+
+        dispatch(new RunBIAgent(
             $threadId,
-            $runId,
+            $request->string('runId')->toString(),
+            $ticket->streamId->value,
             $request->prompt(),
             $request->messages(),
             $request->array('state'),
             array_values($request->array('resume')),
             array_values($request->array('tools')),
             $request->isContinuation(),
-        );
+        ));
 
-        return response()->stream(function () use ($job, $threadId, $runId): void {
-            try {
-                // The job is dispatched first: its channel holds the first event until the reader below is listening.
-                dispatch($job);
-
-                (new RedisChannelReader(RedisStream::connect(), RedisStream::channel($threadId, $runId), timeout: 120))
-                    ->listen(fn (ProtocolEvent $event) => $this->send(SSEEncoder::frame($event)));
-            } catch (Throwable $exception) {
-                report($exception);
-
-                $this->send(SSEEncoder::frame(new ProtocolEvent('RUN_ERROR', ['message' => 'The run failed.'])));
-            }
-        }, 200, [
-            'Content-Type' => 'text/event-stream',
-            'Cache-Control' => 'no-cache',
-            'X-Accel-Buffering' => 'no',
-        ]);
-    }
-
-    /**
-     * Write a chunk to the response and push it to the client immediately.
-     */
-    protected function send(string $chunk): void
-    {
-        echo $chunk;
-
-        if (ob_get_level() > 0) {
-            ob_flush();
-        }
-
-        flush();
+        return response()->json($ticket, 202);
     }
 
     /**

@@ -30,7 +30,7 @@ The demo has two pages:
 | Page | How the agent runs |
 |---|---|
 | `/chat` | Inside the HTTP request, streaming straight to the browser. |
-| `/chat-background` | In a queued job, streaming to the browser through Redis Pub/Sub. |
+| `/chat-background` | In a queued job, streaming to the browser through an [IQ-Stream](https://github.com/neuron-core/iq-stream) server. |
 
 Stack: Laravel 13, Inertia v3, Vue 3, Tailwind CSS v4.
 
@@ -41,6 +41,7 @@ Stack: Laravel 13, Inertia v3, Vue 3, Tailwind CSS v4.
 - Node.js 20+ and npm
 - Docker (for MySQL and Redis), or your own MySQL 8 and Redis servers
 - An [Anthropic](https://console.anthropic.com) or [OpenAI](https://platform.openai.com) API key
+- An IQ-Stream server for `/chat-background`: set `IQ_STREAM_URL`, `IQ_STREAM_APP_KEY` and `IQ_STREAM_APP_SECRET` in `.env` (and `IQ_STREAM_PUBLIC_URL` when browsers reach it at another address)
 
 ## Installation
 
@@ -79,9 +80,10 @@ OPENAI_API_KEY=sk-...
 
 | Variable | Default | |
 |---|---|---|
-| `AI_PROVIDER` | `anthropic` | `anthropic` or `openai` |
+| `AI_PROVIDER` | `anthropic` | `anthropic`, `openai` or `zai` |
 | `ANTHROPIC_MODEL` | `claude-sonnet-5` | Model used with Anthropic |
 | `OPENAI_MODEL` | `gpt-5` | Model used with OpenAI |
+| `ZAI_MODEL` | `glm-5.4` | Model used with Z.ai (key in `ZAI_API_KEY`) |
 
 The selection happens in `BIAgent::provider()`. Neuron AI ships many more providers (Gemini, Mistral, Ollama, ...) — see the [documentation](https://docs.neuron-ai.dev) to plug in another one. If you change `.env` while the app is running, restart `composer run dev` so the queue worker picks it up.
 

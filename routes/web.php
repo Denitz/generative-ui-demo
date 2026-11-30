@@ -11,7 +11,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('chat', [ChatController::class, 'store'])->name('chat.store');
     Route::post('chat/stream', [ChatController::class, 'stream'])->name('chat.stream');
 
-    // Same chat, but the agent runs in a queued job and streams through Redis.
+    // Same chat, but the agent runs in a queued job and streams through an IQ-Stream server.
     Route::get('chat-background', [ChatBackgroundController::class, 'show'])->name('chat-background');
     Route::post('chat-background', [ChatBackgroundController::class, 'store'])->name('chat-background.store');
     Route::post('chat-background/stream', [ChatBackgroundController::class, 'stream'])->name('chat-background.stream');

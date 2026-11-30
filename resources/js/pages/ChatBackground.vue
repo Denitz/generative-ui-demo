@@ -44,6 +44,7 @@ defineOptions({
         <AgentChat
             :key="threadId"
             :url="stream.url()"
+            transport="iq-stream"
             :thread-id="threadId"
             :messages="messages"
             :pending-approvals="pendingApprovals"

@@ -49,4 +49,18 @@ return [
         'model' => env('OPENAI_MODEL', 'gpt-5'),
     ],
 
+    'zai' => [
+        'key' => env('ZAI_API_KEY'),
+        'model' => env('ZAI_MODEL', 'glm-5.4'),
+    ],
+
+    'iq_stream' => [
+        // How the queue workers reach the IQ server.
+        'url' => env('IQ_STREAM_URL'),
+        // How browsers reach it, when that is another address.
+        'public_url' => env('IQ_STREAM_PUBLIC_URL'),
+        'key' => env('IQ_STREAM_APP_KEY'),
+        'secret' => env('IQ_STREAM_APP_SECRET'),
+    ],
+
 ];
